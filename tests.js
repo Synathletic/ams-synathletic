@@ -20,7 +20,8 @@ const SEUILS_TESTS = {
   fraicheur: { hrv: 3, cmj: 14, sprint: 21 },
   // Lecture croisée : nombre de signaux qui convergent
   convOrange: 2, convRouge: 3,
-  mobAsymetrie: 0.10, mobBaisse: 5,   // mobilité : écart gauche/droite (10 %) et perte d'angle (5°) à signaler
+  // Mobilité : écart entre les côtés ou perte d'angle (en degrés) au-delà de l'erreur de mesure, à confirmer sur 2 tests de suite
+  mobSeuil: { dorsi: 5, hanche: 10 },
   joursBienEtre: 2        // le bien-être compte s'il date d'au plus 2 jours
 };
 const MOBILITE = [["dorsi", "dorsiflexion_deg", "Dorsiflexion"], ["hanche", "flexion_hanche_deg", "Flexion de hanche"]];
@@ -269,37 +270,38 @@ function lireTendance(tend, sens) {
   return { fleche, mot: progres ? "en progrès" : "en recul", niveau: progres ? "vert" : "orange" };
 }
 
-// Pistes pour le staff d'après les résultats. Repères de travail, sans effet sur le classement.
+// Recommandations pour le staff : mobilité uniquement, sans effet sur le classement. Sources dans la page « science ».
+const CONSEIL_MOBILITE = {
+  dorsi: "Étirement statique du mollet, 3 × 30 s genou tendu et 3 × 30 s genou fléchi, 5 jours par semaine, après la séance ou à distance du travail de vitesse. Gain moyen attendu modeste : 2 à 3°.",
+  hanche: "Étirement statique des ischio-jambiers, 2 × 30 s par jour, au moins 5 jours par semaine (5 min par semaine au minimum), après la séance ou à distance du travail de vitesse."
+};
 function recommandations(at) {
-  const S = SEUILS_TESTS, out = [];
-  const sauts = [["CMJ", at.cmj, 1, S.cmjJaune], ["Abalakov", at.abalakov, 1, S.cmjJaune], ["Sprint 30 m", at.sprint, -1, S.sprintJaune]];
-  for (const [nom, d, sens, seuil] of sauts) {
-    if (!d || d.pts.length < 2) continue;
-    const dernier = d.pts[d.pts.length - 1].valeur, avant = d.pts[d.pts.length - 2].valeur, ecart = dernier / avant - 1;
-    const recul = sens > 0 ? (d.ecart !== null && d.ecart <= seuil) || ecart <= seuil : (d.ecart !== null && d.ecart >= seuil) || ecart >= seuil;
-    if (recul) out.push(nom + " en recul : vérifier fatigue, sommeil et charge récente, alléger la plyométrie et le travail maximal, puis retester dans 3 à 7 jours dans les mêmes conditions.");
-    else if (ecart * sens >= 0.02) out.push(nom + " en progrès (" + pct(ecart) + " depuis la mesure précédente) : poursuivre le travail en cours et confirmer au prochain test.");
-    else out.push(nom + " stable : maintenir ; si cela dure plusieurs tests, revoir la variété et la progression du travail de force et de vitesse.");
-  }
+  const out = [];
   for (const [cle, , nom] of MOBILITE) {
-    const pts = at[cle];
-    if (!pts.length) continue;
-    const d = pts[pts.length - 1], p = pts[pts.length - 2];
-    let signal = false;
-    if (d.valeur2 != null) {
-      const asym = Math.abs(d.valeur - d.valeur2) / Math.max(d.valeur, d.valeur2);
-      if (asym >= S.mobAsymetrie) {
-        signal = true;
-        out.push(nom + " : écart de " + fr(Math.abs(d.valeur - d.valeur2), 1) + "° entre les côtés (" + Math.round(asym * 100) + " %), côté " + (d.valeur < d.valeur2 ? "gauche" : "droit") + " plus limité. Demander s'il y a une douleur ou une blessure ancienne, ajouter un travail de mobilité et de force ciblé sur ce côté, retester dans 4 semaines.");
-      }
+    const pts = at[cle], n = pts.length;
+    if (!n) continue;
+    const seuil = SEUILS_TESTS.mobSeuil[cle], d = pts[n - 1], p = pts[n - 2], pp = pts[n - 3];
+    const ecart = (x) => (x && x.valeur != null && x.valeur2 != null ? x.valeur - x.valeur2 : null);
+    const perte = (avant, apres, champ) => (avant && avant[champ] != null && apres[champ] != null ? avant[champ] - apres[champ] : 0);
+    let signal = false, confirme = false;
+    const e = ecart(d), ep = ecart(p);
+    if (e !== null && Math.abs(e) >= seuil) {
+      signal = true;
+      const conf = ep !== null && Math.abs(ep) >= seuil && Math.sign(ep) === Math.sign(e);
+      if (conf) confirme = true;
+      out.push(nom + " : écart de " + fr(Math.abs(e), 1) + "° entre les côtés, côté " + (e < 0 ? "gauche" : "droit") + " plus limité. " +
+        (conf ? "Écart confirmé sur 2 tests de suite : travailler en priorité ce côté et rechercher une blessure ancienne." : "À confirmer : refaire le test dans les mêmes conditions avant de changer l'entraînement."));
     }
-    if (p) for (const [cote, champ] of [["gauche", "valeur"], ["droite", "valeur2"]]) {
-      if (p[champ] != null && d[champ] != null && p[champ] - d[champ] >= S.mobBaisse) {
-        signal = true;
-        out.push(nom + " " + cote + " : perte de " + fr(p[champ] - d[champ], 1) + "°. Vérifier douleur, courbatures et conditions de mesure, puis retester.");
-      }
+    for (const [cote, champ] of [["gauche", "valeur"], ["droite", "valeur2"]]) {
+      const recente = perte(p, d, champ), conf = perte(pp, p, champ) >= seuil && perte(pp, d, champ) >= seuil;
+      if (!conf && recente < seuil) continue;
+      signal = true;
+      if (conf) confirme = true;
+      out.push(nom + " " + cote + " : perte de " + fr(conf ? perte(pp, d, champ) : recente, 1) + "°. " +
+        (conf ? "Perte confirmée sur 2 tests de suite." : "À confirmer : refaire le test dans les mêmes conditions."));
     }
-    if (!signal) out.push(nom + " : pas d'écart marqué entre les côtés ni de perte notable. Entretenir et recontrôler périodiquement.");
+    if (confirme) out.push(CONSEIL_MOBILITE[cle] + " Refaire le test dans 4 semaines.");
+    if (!signal) out.push(nom + " : pas d'écart ni de perte au-delà de l'erreur de mesure (" + seuil + "°). Pas de travail correctif nécessaire, refaire le test dans 4 semaines.");
   }
   return out;
 }
@@ -332,9 +334,9 @@ function sectionTendances(at, vueStaff) {
     el("p", { class: "petit", text: "Tendance calculée sur les 20 dernières mesures au plus (4 derniers mois), à partir de 3 mesures. La valeur affichée en gros est la dernière mesure. Elle se lit avec des conditions de test identiques ; ce n'est pas un diagnostic." })]);
 
   const pistes = vueStaff ? recommandations(at) : [];
-  const conseils = pistes.length ? [el("section", { class: "carte" }, [el("h2", { text: "Recommandations" }),
+  const conseils = pistes.length ? [el("section", { class: "carte" }, [el("h2", { text: "Recommandations mobilité" }),
     el("ul", { class: "liste" }, pistes.map((x) => el("li", { text: x }))),
-    el("p", { class: "petit", text: "Pistes à discuter, à adapter à l'athlète et à la période. Seuils de travail : " + Math.round(SEUILS_TESTS.mobAsymetrie * 100) + " % d'écart entre les côtés, " + SEUILS_TESTS.mobBaisse + "° de perte. Ce n'est pas un avis médical : en cas de douleur, orienter vers un professionnel de santé." })])] : [];
+    el("p", { class: "petit", text: "Seuils tirés de l'erreur de mesure publiée : " + SEUILS_TESTS.mobSeuil.dorsi + "° en dorsiflexion, " + SEUILS_TESTS.mobSeuil.hanche + "° en flexion de hanche. Ces mesures ne prédisent pas une blessure et ne remplacent pas un avis médical : en cas de douleur, orienter vers un professionnel de santé. Sources : page « science » des tests." })])] : [];
   return [resume, ...conseils, ...series.filter((x) => x.pts.length >= 2).map((x) => {
     const vals = x.pts.map((p) => p[1]);
     if (x.tend) vals.push(x.tend.debut, x.tend.fin);
@@ -589,7 +591,7 @@ function ecranTestMobilite(profil, type, nom) {
   const bouton = el("button", { class: "btn", type: "submit", text: "Enregistrer le test" });
   const form = el("form", { class: "carte", novalidate: "" }, [
     el("h2", { text: nom }),
-    el("p", { class: "petit", text: "Mesure chaque côté avec le même outil, dans la même position et au même moment (avant la séance)." }),
+    el("p", { class: "petit", text: "Mesure chaque côté avec le même outil, la même personne et la même position, avant la séance. " + (type === "dorsiflexion_deg" ? "Position : fente face au mur, talon au sol, genou vers le mur." : "Position : allongé sur le dos, jambe tendue levée par l'évaluateur.") }),
     el("label", { for: "d-mob", text: "Date" }), date,
     el("label", { for: "g-mob", text: "Gauche (°)" }), gauche,
     el("label", { for: "dr-mob", text: "Droite (°)" }), droite,
@@ -684,6 +686,17 @@ function ecranSciences(retour) {
         p("Ordre de grandeur sur 30 m départ debout, chez des sportifs entraînés : environ 4,2 à 5,0 s. Des sprinters confirmés partant des blocs, avec cellules, descendent autour de 3,9 à 4,3 s. Ces valeurs varient fortement selon le départ et l'outil : elles servent à te situer, pas à te classer.")
       ])
     ]),
+    carte("Mobilité : dorsiflexion et flexion de hanche", [
+      bloc("Quand un écart est-il réel ?", [
+        p("Un écart ne compte que s'il dépasse l'erreur de mesure du test et s'il se répète sur 2 tests de suite. Le seuil courant de 10 à 15 % d'asymétrie est souvent utilisé sans justification (Parkinson et al., 2021) : l'application raisonne donc en degrés."),
+        p("Dorsiflexion, " + S.mobSeuil.dorsi + "° : le changement minimal détectable du test en fente est d'environ 4,6 à 4,7° (Powden et al., 2015). Au smartphone et sans appui, l'erreur monte à environ 9° (Miyachi et al., 2022) : garde toujours la position en fente."),
+        p("Flexion de hanche, " + S.mobSeuil.hanche + "° : les études divergent. Il est de 1,5 à 3,4° à l'inclinomètre (Boyd, 2012), mais de 13,5° au smartphone (Miyachi et al., 2022). Le seuil de " + S.mobSeuil.hanche + "° est un compromis, pas une norme.")
+      ], true),
+      bloc("Que faire si l'écart est confirmé ?", [
+        p("Étirements statiques au moins 5 jours par semaine et 5 minutes par semaine (Thomas et al., 2018). Pour le mollet, le gain moyen est de 2 à 3° (Radford et al., 2006). La répartition en séries et le délai de 4 semaines sont des choix pratiques."),
+        p("La souplesse des ischio-jambiers n'est pas associée au risque de lésion dans la plus grande méta-analyse disponible (Green et al., 2020). Ces tests servent à suivre l'athlète, pas à prédire une blessure.")
+      ])
+    ]),
     carte("Lecture croisée : les règles utilisées", [
       bloc("Signaux comptés", [ul([
         "HRV : moyenne 7 jours sous la zone de référence personnelle.",
@@ -715,7 +728,14 @@ function ecranSciences(retour) {
         "Buchheit M. Monitoring training status with HR measures: do all roads lead to Rome? Front Physiol 2014;5:73.",
         "Esco MR, Flatt AA. Ultra-short-term heart rate variability indexes at rest and post-exercise in athletes. J Sports Sci Med 2014;13:535-541.",
         "Haugen T, Buchheit M. Sprint running performance monitoring: methodological and practical considerations. Sports Med 2016;46:641-656.",
-        "Claudino JG, et al. The countermovement jump to monitor neuromuscular status: a meta-analysis. J Sci Med Sport 2017;20:397-402."
+        "Claudino JG, et al. The countermovement jump to monitor neuromuscular status: a meta-analysis. J Sci Med Sport 2017;20:397-402.",
+        "Powden CJ, Hoch JM, Hoch MC. Reliability and minimal detectable change of the weight-bearing lunge test: a systematic review. Man Ther 2015;20:524-532.",
+        "Miyachi Y, et al. Reliability and validity of lower limb joint range of motion measurements using a smartphone. Nagoya J Med Sci 2022;84:7-18.",
+        "Boyd BS. Measurement properties of a hand-held inclinometer during straight leg raise neurodynamic testing. Physiotherapy 2012;98:174-179.",
+        "Radford JA, et al. Does stretching increase ankle dorsiflexion range of motion? A systematic review. Br J Sports Med 2006;40:870-875.",
+        "Thomas E, Bianco A, Paoli A, Palma A. The relation between stretching typology and stretching duration: the effects on range of motion. Int J Sports Med 2018;39:243-254.",
+        "Green B, et al. Recalibrating the risk of hamstring strain injury (HSI): a 2020 systematic review and meta-analysis. Br J Sports Med 2020;54:1081-1088.",
+        "Parkinson AO, et al. The calculation, thresholds and reporting of inter-limb strength asymmetry: a systematic review. J Sports Sci Med 2021;20:594-617."
       ].map((x) => el("li", { text: x }))),
       el("p", { class: "petit", text: "Références citées de mémoire par l'assistant : vérifie les détails avant toute publication. Les « repères indicatifs » sont des ordres de grandeur, pas des normes officielles." })
     ]),
