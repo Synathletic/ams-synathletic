@@ -256,6 +256,7 @@ function graphLigne(titre, points, o, legende) {
     svg.append(svgEl("line", { x1: g.l, x2: W - g.r, y1: Y(t), y2: Y(t), stroke: "#c6cee0", "stroke-width": 0.7 }));
     svg.append(svgEl("text", { x: g.l - 4, y: Y(t) + 3, "text-anchor": "end", "font-size": 9, fill: "#5b6577" }, String(t).replace(".", ",")));
   }
+  if (o.tendance) svg.append(svgEl("line", { x1: X(0), y1: Y(o.tendance[0]), x2: X(n - 1), y2: Y(o.tendance[1]), stroke: COULEURS.orange, "stroke-width": 2, "stroke-dasharray": "6 4" }));
   let seg = [];
   const fin = () => {
     if (seg.length > 1) svg.append(svgEl("polyline", { points: seg.join(" "), fill: "none", stroke: "#003087", "stroke-width": 2, "stroke-linejoin": "round" }));
@@ -357,11 +358,12 @@ async function ecranSuivi(afficher, utilisateur, retour, vueStaff = false) {
   const aujourdhui = dateLocale(), an = analyserTout(d.seances, d.be, d.tests, aujourdhui), premiere = premiereDate(d.seances);
   const ecran = [enTete(vueStaff ? (afficher.nom || "Athlète") : "Mon suivi", retour)];
 
-  // Résumé
+  // Trois onglets : vue d'ensemble (charge et alertes), tendances des performances, bien-être
+  const vue = [], tendances = [], bienEtre = [];
   const a = an.acwr;
   const tuileChiffre = (titre, valeur, sous, niveau) => el("div", { class: "chiffre" + (niveau ? " niv-" + niveau : "") }, [
     el("small", { text: titre }), el("strong", { text: valeur }), el("small", { text: sous })]);
-  ecran.push(el("section", { class: "carte" }, [
+  vue.push(el("section", { class: "carte" }, [
     vueStaff ? el("p", { class: "petit", text: [afficher.groupe, afficher.sport_principal].filter(Boolean).join(" · ") }) : "",
     el("div", { class: "grille-chiffres" }, [
       tuileChiffre("ACWR", fr(a.acwr), a.niveau === "insuffisant" ? "pas assez d'historique" : a.acwr < SEUILS.acwrVertMin ? "bas" : { vert: "zone habituelle", orange: "en hausse", rouge: "très élevé" }[a.niveau], a.niveau),
@@ -382,12 +384,12 @@ async function ecranSuivi(afficher, utilisateur, retour, vueStaff = false) {
   if (!an.alertes.length) carteAl.append(el("p", { class: "petit", text: "Aucune alerte pour le moment." }));
   for (const al of an.alertes) carteAl.append(carteAlerte(al, vueStaff));
   if (!vueStaff && an.alertes.some((x) => x.niveau !== "info")) carteAl.append(el("p", { class: "petit", text: "Si cela te préoccupe ou si une douleur dure, parles-en à ton staff ou consulte un professionnel de santé." }));
-  ecran.push(carteAl);
-  ecran.push(...sectionTests(an.tests, aujourdhui, vueStaff));
+  vue.push(carteAl);
+  vue.push(...sectionTests(an.tests, aujourdhui, vueStaff));
 
   // Graphiques
-  ecran.push(graphBarres("Charge hebdomadaire (UA, 8 semaines)", serieHebdo(an.map, aujourdhui), []));
-  ecran.push(graphLigne("ACWR (6 dernières semaines)", serieACWR(an.map, premiere, aujourdhui), {
+  vue.push(graphBarres("Charge hebdomadaire (UA, 8 semaines)", serieHebdo(an.map, aujourdhui), []));
+  vue.push(graphLigne("ACWR (6 dernières semaines)", serieACWR(an.map, premiere, aujourdhui), {
     min: 0, max: 2.5, graduations: [0, 0.8, 1.3, 1.5, 2.5], decimales: 2,
     bandes: [
       { de: 0, a: 0.8, couleur: "#fff0de" }, { de: 0.8, a: 1.3, couleur: "#e3f4e8" },
@@ -395,7 +397,7 @@ async function ecranSuivi(afficher, utilisateur, retour, vueStaff = false) {
     ]
   }, [{ couleur: COULEURS.orange, texte: "< 0,8 bas" }, { couleur: COULEURS.vert, texte: "0,8 à 1,3" }, { couleur: COULEURS.orange, texte: "1,3 à 1,5" }, { couleur: COULEURS.rouge, texte: "> 1,5" }]));
 
-  ecran.push(graphLigne("Monotonie de la charge (6 dernières semaines, glissante sur 7 jours)", serieMonotonie(an.map, premiere, aujourdhui), {
+  vue.push(graphLigne("Monotonie de la charge (6 dernières semaines, glissante sur 7 jours)", serieMonotonie(an.map, premiere, aujourdhui), {
     min: 0, max: 4, graduations: [0, 1.5, 2, 2.5, 4], decimales: 2,
     bandes: [
       { de: 0, a: 1.5, couleur: "#e3f4e8" }, { de: 1.5, a: 2, couleur: "#fff9db" },
@@ -416,13 +418,23 @@ async function ecranSuivi(afficher, utilisateur, retour, vueStaff = false) {
   }
   selIndic.addEventListener("change", dessinerBE);
   dessinerBE();
-  ecran.push(el("section", { class: "carte" }, [el("label", { for: "indic", text: "Indicateur de bien-être affiché" }), selIndic]), zoneBE);
+  tendances.push(...sectionTendances(an.tests));
+  bienEtre.push(el("section", { class: "carte" }, [el("label", { for: "indic", text: "Indicateur de bien-être affiché" }), selIndic]), zoneBE);
 
   // Commentaires récents
   const coms = [...d.be.map((x) => ({ date: x.date, type: "Bien-être", texte: x.commentaire })), ...d.seances.map((x) => ({ date: x.date, type: "Séance", texte: x.commentaire }))]
     .filter((x) => x.texte).sort((x, y) => (x.date < y.date ? 1 : -1)).slice(0, 6);
-  if (coms.length) ecran.push(el("section", { class: "carte" }, [el("h2", { text: "Derniers commentaires" }),
+  if (coms.length) vue.push(el("section", { class: "carte" }, [el("h2", { text: "Derniers commentaires" }),
     el("ul", { class: "liste" }, coms.map((x) => el("li", { text: dateFr(x.date) + " (" + x.type + ") : " + x.texte })))]));
+
+  const zoneOnglet = el("div"), vues = [["Charge et alertes", vue], ["Tendances", tendances], ["Bien-être", bienEtre]];
+  const boutons = vues.map(([titre, contenu], i) => el("button", { type: "button", role: "tab", text: titre, onclick: () => choisir(i) }));
+  function choisir(i) {
+    boutons.forEach((b, k) => b.setAttribute("aria-selected", String(k === i)));
+    zoneOnglet.replaceChildren(...vues[i][1]);
+  }
+  ecran.push(el("div", { class: "onglets", role: "tablist" }, boutons), zoneOnglet);
+  choisir(0);
 
   // Export
   const nomFichier = (base) => base + (vueStaff ? "_" + (afficher.nom || "athlete").replace(/[^a-z0-9]+/gi, "-").toLowerCase() : "") + "_" + aujourdhui + ".csv";

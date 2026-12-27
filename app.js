@@ -367,7 +367,7 @@ function ecranAccueil(profil) {
     el("div", { class: "grille" }, [
       tuile("Bien-être du matin", "1 minute", () => ecranBienEtre(profil)),
       tuile("Séance + RPE", "après l'entraînement", () => ecranSeance(profil)),
-      tuile("Tests de forme", "HRV, CMJ, sprint 30 m", () => ecranTests(profil)),
+      tuile("Tests de forme", "HRV, sauts, sprint 30 m", () => ecranTests(profil)),
       tuile("Mon suivi", "graphiques et alertes", () => ecranSuivi(profil, profil, demarrer)),
       estStaff ? tuile("Tableau de bord", "toute l'équipe", () => ecranTableauStaff(profil)) : null,
       estStaff ? tuile("Saisie équipe", "bien-être + séances du jour", () => ecranSaisieEquipe(profil)) : null,

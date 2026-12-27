@@ -22,8 +22,8 @@ const SEUILS_TESTS = {
   convOrange: 2, convRouge: 3,
   joursBienEtre: 2        // le bien-être compte s'il date d'au plus 2 jours
 };
-const LIB_TESTS = { cmj_cm: "CMJ", hrv_rmssd_ms: "HRV + FC de repos", sprint_30m_s: "Sprint 30 m", autre: "Autre" };
-const UNITE_TESTS = { cmj_cm: "cm", hrv_rmssd_ms: "ms", sprint_30m_s: "s", autre: "" };
+const LIB_TESTS = { cmj_cm: "CMJ", abalakov_cm: "Abalakov", hrv_rmssd_ms: "HRV + FC de repos", sprint_30m_s: "Sprint 30 m", autre: "Autre" };
+const UNITE_TESTS = { cmj_cm: "cm", abalakov_cm: "cm", hrv_rmssd_ms: "ms", sprint_30m_s: "s", autre: "" };
 
 /* ---------- Petits outils ---------- */
 function moy(t) { return t.length ? t.reduce((a, b) => a + b, 0) / t.length : null; }
@@ -34,6 +34,7 @@ function arrondi(x, d) { const k = Math.pow(10, d); return Math.round(x * k) / k
 function parseNombre(t) { const s = String(t === undefined || t === null ? "" : t).trim().replace(",", "."); if (s === "") return null; const n = Number(s); return Number.isFinite(n) ? n : NaN; }
 function texteTest(t) {
   if (t.type_test === "cmj_cm") return "CMJ " + fr(Number(t.valeur), 1) + " cm";
+  if (t.type_test === "abalakov_cm") return "Abalakov " + fr(Number(t.valeur), 1) + " cm";
   if (t.type_test === "hrv_rmssd_ms") return "HRV " + fr(Number(t.valeur), 0) + " ms · FC " + (t.valeur2 == null ? "–" : fr(Number(t.valeur2), 0)) + " bpm";
   if (t.type_test === "sprint_30m_s") return "Sprint 30 m " + fr(Number(t.valeur), 2) + " s";
   return "Test " + fr(Number(t.valeur), 2);
@@ -50,7 +51,7 @@ function seriesTests(tests) {
       return { date: d, valeur: moy(l.map((x) => Number(x.valeur))), valeur2: moy(l.filter((x) => x.valeur2 !== null && x.valeur2 !== undefined).map((x) => Number(x.valeur2))) };
     });
   };
-  return { hrv: par("hrv_rmssd_ms"), cmj: par("cmj_cm"), sprint: par("sprint_30m_s") };
+  return { hrv: par("hrv_rmssd_ms"), cmj: par("cmj_cm"), abalakov: par("abalakov_cm"), sprint: par("sprint_30m_s") };
 }
 
 function analyserHRV(h, auj) {
@@ -144,6 +145,8 @@ function lectureCroisee(R, be, an, auj) {
 function analyserTests(tests, be, an, auj) {
   const S = SEUILS_TESTS, s = seriesTests(tests || []);
   const hrv = analyserHRV(s.hrv, auj), cmj = analyserPerf(s.cmj, auj, S.cmjNbRef, 1), sprint = analyserPerf(s.sprint, auj, S.sprintNbRef, -1);
+  // Abalakov : suivi des tendances seulement (ni alerte ni lecture croisée)
+  const abalakov = analyserPerf(s.abalakov, auj, S.cmjNbRef, 1);
   const alertes = [];
   const ajouter = (niveau, code, titre, detail, piste) => alertes.push({ niveau, code, titre, detail, piste });
   if (hrv && hrv.statut === "bas") ajouter("jaune", "hrv_bas", "HRV en baisse sur 7 jours",
@@ -170,7 +173,7 @@ function analyserTests(tests, be, an, auj) {
   if (hrv && hrv.statut !== "indetermine") bouts.push("HRV " + (hrv.statut === "bas" ? "↓" : hrv.statut === "haut" ? "↑" : "="));
   if (hrv && hrv.fcHaute) bouts.push("FC ↑");
   if (cmj && cmj.ecart !== null && cmj.age <= S.fraicheur.cmj) bouts.push("CMJ " + pct(cmj.ecart));
-  return { hrv, cmj, sprint, croise, alertes, resume: bouts.join(" · "), aucun: !tests || !tests.length };
+  return { hrv, cmj, abalakov, sprint, croise, alertes, resume: bouts.join(" · "), aucun: !tests || !tests.length };
 }
 
 // Analyse complète : charge + bien-être + tests, alertes fusionnées
@@ -209,7 +212,7 @@ function sectionTests(at, auj, vueStaff) {
   carte.append(el("p", { class: "petit", text: "Plusieurs indicateurs indépendants qui vont dans le même sens sont plus fiables qu'une mesure isolée. Repères de discussion, pas un diagnostic." }));
   out.push(carte);
   if (at.aucun) {
-    out.push(el("section", { class: "carte" }, [el("h2", { text: "Tests de forme" }), el("p", { class: "petit", text: "Aucun test enregistré pour le moment (CMJ, HRV + FC de repos, sprint 30 m)." })]));
+    out.push(el("section", { class: "carte" }, [el("h2", { text: "Tests de forme" }), el("p", { class: "petit", text: "Aucun test enregistré pour le moment (CMJ, Abalakov, HRV + FC de repos, sprint 30 m)." })]));
     return out;
   }
   const tuile = (titre, valeur, sous, niveau) => el("div", { class: "chiffre" + (niveau ? " niv-" + niveau : "") }, [el("small", { text: titre }), el("strong", { text: valeur }), el("small", { text: sous })]);
@@ -221,48 +224,73 @@ function sectionTests(at, auj, vueStaff) {
     t.push(tuile("FC de repos", h.dernier.fc == null ? "–" : fr(h.dernier.fc, 0) + " bpm", h.fcRef === null ? "référence en cours" : "réf. " + fr(h.fcRef, 0) + " bpm", h.fcHaute ? "jaune" : h.fcRef !== null && h.age <= SEUILS_TESTS.fraicheur.hrv ? "vert" : ""));
   }
   if (cm) t.push(tuile("CMJ", fr(cm.dernier.valeur, 1) + " cm", cm.ecart === null ? "meilleur : " + fr(cm.meilleur, 1) + " cm" : pct(cm.ecart) + " vs tests précédents", cm.ecart === null ? "" : cm.ecart <= SEUILS_TESTS.cmjOrange ? "orange" : cm.ecart <= SEUILS_TESTS.cmjJaune ? "jaune" : "vert"));
+  const ab = at.abalakov;
+  if (ab) t.push(tuile("Abalakov", fr(ab.dernier.valeur, 1) + " cm", ab.ecart === null ? "meilleur : " + fr(ab.meilleur, 1) + " cm" : pct(ab.ecart) + " vs tests précédents", ""));
   if (sp) t.push(tuile("Sprint 30 m", fr(sp.dernier.valeur, 2) + " s", sp.ecart === null ? "meilleur : " + fr(sp.meilleur, 2) + " s" : pct(sp.ecart) + " vs tests précédents", sp.ecart === null ? "" : sp.ecart >= SEUILS_TESTS.sprintOrange ? "orange" : sp.ecart >= SEUILS_TESTS.sprintJaune ? "jaune" : "vert"));
   const carteT = el("section", { class: "carte" }, [el("h2", { text: "Tests de forme" }), el("div", { class: "grille-chiffres" }, t)]);
   const dates = [];
   if (h) dates.push("HRV " + dateFr(h.dernier.date));
   if (cm) dates.push("CMJ " + dateFr(cm.dernier.date));
+  if (ab) dates.push("Abalakov " + dateFr(ab.dernier.date));
   if (sp) dates.push("sprint " + dateFr(sp.dernier.date));
   carteT.append(el("p", { class: "petit", text: "Dernières mesures : " + dates.join(" · ") + ". Les écarts sont calculés par rapport à la référence personnelle de l'athlète, jamais à celle des autres." }));
   out.push(carteT);
 
-  // Graphiques (une valeur par jour de test)
-  if (h && h.pts.length >= 2) {
-    const pts = h.pts.slice(-30), vals = pts.map((x) => x.rmssd), bandes = [], leg = [];
-    if (h.lnRef !== null) {
-      const bas = Math.exp(h.lnRef - h.swc), haut = Math.exp(h.lnRef + h.swc);
-      vals.push(bas, haut); bandes.push({ de: bas, a: haut, couleur: "#e3f4e8" });
-      leg.push({ couleur: COULEURS.vert, texte: "zone de référence (± changement notable)" });
-    }
-    const e = echelleAuto(vals);
-    out.push(graphLigne("HRV : RMSSD (ms)", pts.map((x) => ({ lib: dateCourte(x.date), val: arrondi(x.rmssd, 1) })), { ...e, bandes, decimales: 0 }, leg));
-    const fcp = pts.filter((x) => x.fc != null);
-    if (fcp.length >= 2) {
-      const fv = fcp.map((x) => x.fc), fb = [], fl = [];
-      if (h.fcRef !== null) { fv.push(h.fcRef + SEUILS_TESTS.fcHausseBpm); fb.push({ de: h.fcRef - 20, a: h.fcRef + SEUILS_TESTS.fcHausseBpm, couleur: "#e3f4e8" }); fl.push({ couleur: COULEURS.vert, texte: "jusqu'à +" + SEUILS_TESTS.fcHausseBpm + " bpm de la référence" }); }
-      out.push(graphLigne("FC de repos (bpm)", fcp.map((x) => ({ lib: dateCourte(x.date), val: arrondi(x.fc, 0) })), { ...echelleAuto(fv), bandes: fb, decimales: 0 }, fl));
-    }
-  }
-  const graphPerf = (titre, d, dec, sens) => {
-    if (!d || d.pts.length < 2) return;
-    const pts = d.pts.slice(-20), vals = pts.map((x) => x.valeur), bandes = [], leg = [];
-    if (d.ref !== null) {
-      const lim = sens > 0 ? d.ref * (1 + SEUILS_TESTS.cmjJaune) : d.ref * (1 + SEUILS_TESTS.sprintJaune);
-      vals.push(lim, d.ref);
-      const e0 = echelleAuto(vals);
-      if (sens > 0) bandes.push({ de: lim, a: e0.max, couleur: "#e3f4e8" }, { de: e0.min, a: lim, couleur: "#fff9db" });
-      else bandes.push({ de: e0.min, a: lim, couleur: "#e3f4e8" }, { de: lim, a: e0.max, couleur: "#fff9db" });
-      leg.push({ couleur: COULEURS.vert, texte: "dans la référence personnelle" }, { couleur: COULEURS.jaune, texte: "à surveiller" });
-    }
-    out.push(graphLigne(titre, pts.map((x) => ({ lib: dateCourte(x.date), val: arrondi(x.valeur, dec) })), { ...echelleAuto(vals), bandes, decimales: dec }, leg));
-  };
-  graphPerf("CMJ : hauteur de saut (cm)", cm, 1, 1);
-  graphPerf("Sprint 30 m (secondes)", sp, 2, -1);
   return out;
+}
+
+/* ---------- Tendances des indicateurs de performance (hors bien-être) ---------- */
+// Droite de tendance (moindres carrés) sur les points affichés ; au moins 3 mesures.
+function calculTendance(vals) {
+  const n = vals.length;
+  if (n < 3) return null;
+  const mx = (n - 1) / 2, my = moy(vals);
+  let num = 0, den = 0;
+  vals.forEach((v, i) => { num += (i - mx) * (v - my); den += (i - mx) * (i - mx); });
+  const pente = num / den, debut = my - pente * mx, fin = debut + pente * (n - 1);
+  return { debut, fin, variation: fin - debut, relative: my ? (fin - debut) / my : 0 };
+}
+
+// sens = +1 : une hausse est un progrès ; -1 : une baisse est un progrès ; 0 : pas de jugement (HRV, FC)
+function lireTendance(tend, sens) {
+  if (!tend) return { fleche: "·", mot: "pas assez de mesures", niveau: "" };
+  if (Math.abs(tend.relative) < 0.01) return { fleche: "→", mot: "stable", niveau: "" };
+  const hausse = tend.variation > 0, fleche = hausse ? "↗" : "↘";
+  if (!sens) return { fleche, mot: hausse ? "en hausse" : "en baisse", niveau: "" };
+  const progres = (tend.variation > 0) === (sens > 0);
+  return { fleche, mot: progres ? "en progrès" : "en recul", niveau: progres ? "vert" : "orange" };
+}
+
+function sectionTendances(at) {
+  const h = at.hrv;
+  const series = [
+    { titre: "CMJ", unite: "cm", dec: 1, sens: 1, pts: at.cmj ? at.cmj.pts.map((x) => [x.date, x.valeur]) : [] },
+    { titre: "Abalakov", unite: "cm", dec: 1, sens: 1, pts: at.abalakov ? at.abalakov.pts.map((x) => [x.date, x.valeur]) : [] },
+    { titre: "Sprint 30 m", unite: "s", dec: 2, sens: -1, pts: at.sprint ? at.sprint.pts.map((x) => [x.date, x.valeur]) : [] },
+    { titre: "HRV (RMSSD)", unite: "ms", dec: 0, sens: 0, pts: h ? h.pts.map((x) => [x.date, x.rmssd]) : [] },
+    { titre: "FC de repos", unite: "bpm", dec: 0, sens: 0, pts: h ? h.pts.filter((x) => x.fc != null).map((x) => [x.date, x.fc]) : [] }
+  ].filter((x) => x.pts.length).map((x) => {
+    const pts = x.pts.slice(-20), tend = calculTendance(pts.map((p) => p[1]));
+    return { ...x, pts, tend, lecture: lireTendance(tend, x.sens) };
+  });
+  if (!series.length) return [el("section", { class: "carte" }, [el("h2", { text: "Tendances" }), el("p", { class: "petit", text: "Aucun test enregistré sur la période (CMJ, Abalakov, sprint 30 m, HRV + FC de repos)." })])];
+
+  const signe = (v, d) => (v > 0 ? "+" : "−") + fr(Math.abs(v), d);
+  const resume = el("section", { class: "carte" }, [el("h2", { text: "Tendances" }),
+    el("div", { class: "grille-chiffres" }, series.map((x) => el("div", { class: "chiffre" + (x.lecture.niveau ? " niv-" + x.lecture.niveau : "") }, [
+      el("small", { text: x.titre }),
+      el("strong", { text: x.lecture.fleche + " " + fr(x.pts[x.pts.length - 1][1], x.dec) + " " + x.unite }),
+      el("small", { text: x.lecture.mot + (x.tend && x.lecture.mot !== "stable" ? " (" + signe(x.tend.variation, x.dec) + " " + x.unite + ")" : "") })
+    ]))),
+    el("p", { class: "petit", text: "Tendance calculée sur les 20 dernières mesures au plus (4 derniers mois), à partir de 3 mesures. La valeur affichée en gros est la dernière mesure. Elle se lit avec des conditions de test identiques ; ce n'est pas un diagnostic." })]);
+
+  return [resume, ...series.filter((x) => x.pts.length >= 2).map((x) => {
+    const vals = x.pts.map((p) => p[1]);
+    if (x.tend) vals.push(x.tend.debut, x.tend.fin);
+    return graphLigne(x.titre + " (" + x.unite + ")", x.pts.map((p) => ({ lib: dateCourte(p[0]), val: arrondi(p[1], x.dec) })),
+      { ...echelleAuto(vals), decimales: x.dec, tendance: x.tend ? [x.tend.debut, x.tend.fin] : null },
+      x.tend ? [{ couleur: COULEURS.orange, texte: "tendance (pointillés)" }] : []);
+  })];
 }
 
 /* ---------- Saisie des tests ---------- */
@@ -277,7 +305,8 @@ function ecranTests(profil) {
       el("p", { class: "petit", text: "Ces tests servent à suivre ta forme dans le temps, en les comparant à tes propres valeurs. Fais-les toujours dans les mêmes conditions." }),
       el("div", { class: "grille" }, [
         tuile("HRV + FC de repos", "au réveil, 1 à 5 min", () => ecranTestHRV(profil)),
-        tuile("Saut CMJ", "puissance des jambes", () => ecranTestCMJ(profil)),
+        tuile("Saut CMJ", "mains sur les hanches", () => ecranTestCMJ(profil)),
+        tuile("Abalakov", "CMJ avec les bras", () => ecranTestCMJ(profil, true)),
         tuile("Sprint 30 m", "vitesse (facultatif)", () => ecranTestSprint(profil)),
         tuile("Comprendre les tests", "science et repères", () => ecranSciences(() => ecranTests(profil)))
       ])
@@ -353,11 +382,10 @@ async function sauverTest(profil, type, date, valeur, valeur2, details, commenta
 function optionsSelect(liste) { return liste.map(([v, t]) => el("option", { value: v, text: t })); }
 function champNombre(id, placeholder) { return el("input", { id, type: "text", inputmode: "decimal", autocomplete: "off", placeholder }); }
 
-function ecranTestCMJ(profil) {
+function ecranTestCMJ(profil, abalakov = false) {
   racine.replaceChildren();
   const date = el("input", { type: "date", id: "d-cmj", value: dateLocale(), max: dateLocale() });
   const methode = el("select", { id: "m-cmj" }, optionsSelect([["hauteur", "Hauteur en cm (application, plateforme, tapis)"], ["vol", "Temps de vol en ms (tapis, application)"]]));
-  const bras = el("select", { id: "b-cmj" }, optionsSelect([["hanches", "Mains sur les hanches (recommandé)"], ["libres", "Bras libres"]]));
   const essais = [1, 2, 3].map((k) => champNombre("e" + k + "-cmj", k === 1 ? "Essai 1" : "Essai " + k + " (facultatif)"));
   const unite = el("span", { text: "cm" });
   const resume = el("div", { class: "resume-charge cache" });
@@ -383,11 +411,10 @@ function ecranTestCMJ(profil) {
   methode.addEventListener("change", maj);
   essais.forEach((c) => c.addEventListener("input", maj));
   const form = el("form", { class: "carte", novalidate: "" }, [
-    el("h2", { text: "Saut vertical avec contre-mouvement (CMJ)" }),
-    el("p", { class: "petit", text: "Après un échauffement : mains sur les hanches, descends rapidement puis saute le plus haut possible. 3 essais, 30 à 60 s de repos entre chaque. Le meilleur saut est retenu. Fais le test au même moment de la journée, avec les mêmes chaussures." }),
+    el("h2", { text: abalakov ? "Test d'Abalakov (CMJ avec les bras)" : "Saut vertical avec contre-mouvement (CMJ)" }),
+    el("p", { class: "petit", text: "Après un échauffement : " + (abalakov ? "bras libres, élance-les vers le haut pendant la poussée, descends" : "mains sur les hanches, descends") + " rapidement puis saute le plus haut possible. 3 essais, 30 à 60 s de repos entre chaque. Le meilleur saut est retenu. Fais le test au même moment de la journée, avec les mêmes chaussures." }),
     el("label", { for: "d-cmj", text: "Date" }), date,
     el("label", { for: "m-cmj", text: "Mesure fournie par ton outil" }), methode,
-    el("label", { for: "b-cmj", text: "Bras" }), bras,
     el("label", { for: "e1-cmj" }, ["Résultat de chaque essai (", unite, ")"]), ...essais,
     resume,
     el("label", { for: "c-cmj", text: "Commentaire" }), com, bouton
@@ -396,11 +423,11 @@ function ecranTestCMJ(profil) {
     ev.preventDefault();
     const { hs, bad } = lireEssais();
     if (bad || !hs.length) return afficherMessage("Saisis au moins un essai avec un nombre valide.", "erreur");
-    if (hs.some((h) => h < 5 || h > 100)) return afficherMessage(methode.value === "vol" ? "Temps de vol : entre 200 et 900 ms." : "Hauteur : entre 5 et 100 cm.", "erreur");
-    sauverTest(profil, "cmj_cm", date.value || dateLocale(), Math.max(...hs), hs.length > 1 ? moy(hs) : null,
-      { methode: methode.value, bras: bras.value, essais_cm: hs.map((h) => arrondi(h, 1)) }, com.value.trim(), bouton);
+    if (hs.some((h) => h < 5 || h > 120)) return afficherMessage(methode.value === "vol" ? "Temps de vol : entre 200 et 900 ms." : "Hauteur : entre 5 et 120 cm.", "erreur");
+    sauverTest(profil, abalakov ? "abalakov_cm" : "cmj_cm", date.value || dateLocale(), Math.max(...hs), hs.length > 1 ? moy(hs) : null,
+      { methode: methode.value, bras: abalakov ? "libres" : "hanches", essais_cm: hs.map((h) => arrondi(h, 1)) }, com.value.trim(), bouton);
   });
-  racine.append(enTete("Test CMJ", () => ecranTests(profil)), form,
+  racine.append(enTete(abalakov ? "Test Abalakov" : "Test CMJ", () => ecranTests(profil)), form,
     el("p", { class: "petit", text: "Repère indicatif : la hauteur dépend fortement de l'outil de mesure. Compare-toi surtout à toi-même (voir « Comprendre les tests »)." }));
   window.scrollTo(0, 0);
 }
@@ -535,6 +562,12 @@ function ecranSciences(retour) {
       bloc("Repères indicatifs (à prendre avec prudence)", [
         p("La hauteur dépend beaucoup de l'outil (tapis, plateforme de force, application) et du protocole (bras libres ou non). Les valeurs ne sont pas comparables d'un outil à l'autre."),
         p("Ordre de grandeur courant chez des sportifs entraînés, mains sur les hanches : environ 35 à 50 cm chez les hommes et 25 à 38 cm chez les femmes, avec des valeurs plus hautes chez des sprinters ou sauteurs confirmés. Ce sont des ordres de grandeur, pas des normes officielles : ce qui compte, c'est l'évolution de chaque athlète par rapport à lui-même.")
+      ])
+    ]),
+    carte("Test d'Abalakov", [
+      bloc("À quoi il sert", [
+        p("C'est un saut vertical avec contre-mouvement en s'aidant des bras. Comparé au CMJ mains sur les hanches, il montre ce que la coordination et l'élan des bras ajoutent au saut."),
+        p("Protocole : même échauffement, même outil et même surface que pour le CMJ, 3 essais, on garde le meilleur. L'application suit sa tendance, sans alerte automatique.")
       ])
     ]),
     carte("HRV (variabilité cardiaque) et FC de repos", [
