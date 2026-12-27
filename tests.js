@@ -182,7 +182,7 @@ function analyserTout(seances, be, tests, auj) {
   an.tests = analyserTests(tests, be, an, auj);
   if (an.tests.alertes.length) {
     an.alertes = an.alertes.concat(an.tests.alertes).sort((x, y) => ORDRE_NIVEAU[y.niveau] - ORDRE_NIVEAU[x.niveau]);
-    an.niveau = an.alertes.some((x) => x.niveau === "rouge") ? "rouge" : an.alertes.some((x) => x.niveau === "orange") ? "orange" : an.alertes.some((x) => x.niveau === "jaune") ? "jaune" : "ok";
+    an.niveau = classement(an.alertes);
   }
   return an;
 }

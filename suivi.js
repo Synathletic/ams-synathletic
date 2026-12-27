@@ -89,6 +89,14 @@ function monotonieDuJour(map, jour, premiere) {
 
 /* ---------- Alertes et pistes de décision ---------- */
 const ORDRE_NIVEAU = { rouge: 4, orange: 3, jaune: 2, info: 1 };
+// Classement général d'un athlète (règle d'Alexandre GERBER). Les voyants orange comptent comme des jaunes.
+// Rouge : au moins 2 voyants rouges. Orange : 1 voyant rouge. Jaune : au moins 2 voyants jaunes. Sinon vert.
+// La « convergence » résume d'autres voyants : elle n'est pas comptée une deuxième fois.
+function classement(alertes) {
+  const v = alertes.filter((a) => a.code !== "convergence");
+  const rouges = v.filter((a) => a.niveau === "rouge").length, jaunes = v.filter((a) => a.niveau === "jaune" || a.niveau === "orange").length;
+  return rouges >= 2 ? "rouge" : rouges === 1 ? "orange" : jaunes >= 2 ? "jaune" : "ok";
+}
 function analyser(seances, bienEtres, aujourdhui) {
   const map = chargesParJour(seances);
   const a = acwrDuJour(map, aujourdhui, premiereDate(seances));
@@ -166,7 +174,7 @@ function analyser(seances, bienEtres, aujourdhui) {
     }
   }
   al.sort((x, y) => ORDRE_NIVEAU[y.niveau] - ORDRE_NIVEAU[x.niveau]);
-  const niveau = al.some((x) => x.niveau === "rouge") ? "rouge" : al.some((x) => x.niveau === "orange") ? "orange" : al.some((x) => x.niveau === "jaune") ? "jaune" : "ok";
+  const niveau = classement(al);
   return { aujourdhui, acwr: a, charge7: a.aigue, precedente, rapport, mono, dernier, alertes: al, niveau, map };
 }
 
@@ -473,6 +481,14 @@ async function exporterAthlete(table, athlete, nom) {
   telecharger(nom, construireCsv(lignes, COLONNES_EXPORT[table]));
 }
 
+const COLONNES_RESUME = [
+  [(l) => l.x.nom, "Athlète"], [(l) => l.x.groupe, "Groupe"], [(l) => l.x.sport_principal, "Sport"], [(l) => LIB_NIVEAU[l.an.niveau], "Classement"],
+  [(l) => (l.an.acwr.acwr === null ? "" : Math.round(l.an.acwr.acwr * 100) / 100), "ACWR"], [(l) => l.an.acwr.niveau, "Niveau ACWR"],
+  [(l) => l.an.charge7, "Charge 7 j (UA)"], [(l) => Math.round(l.an.acwr.chronique), "Charge hebdo moyenne 28 j (UA)"],
+  [(l) => (l.an.mono.monotonie === null ? "" : Math.round(l.an.mono.monotonie * 100) / 100), "Monotonie"], [(l) => l.an.mono.niveau, "Niveau monotonie"], [(l) => (l.an.mono.tension === null ? "" : Math.round(l.an.mono.tension)), "Tension (UA)"],
+  [(l) => (l.an.dernier ? l.an.dernier.score_total : ""), "Dernier bien-être (/25)"], [(l) => (l.an.dernier ? l.an.dernier.date : ""), "Date dernier bien-être"],
+  [(l) => l.an.alertes.map((a) => a.titre).join(" | "), "Alertes"]];
+
 /* ---------- Tableau de bord staff ---------- */
 let donneesStaff = null;
 async function chargerDonneesStaff(forcer = false) {
@@ -523,7 +539,7 @@ async function ecranTableauStaff(profil, forcer = false) {
     const n = (f) => g.filter(f).length;
     const rouges = n((x) => x.analyse.niveau === "rouge"), oranges = n((x) => x.analyse.niveau === "orange"), jaunes = n((x) => x.analyse.niveau === "jaune"), sansAlerte = n((x) => x.analyse.niveau === "ok");
     const sansSaisie = n((x) => x.analyse.alertes.some((a) => a.code === "sans_saisie" || a.code === "aucune_saisie"));
-    zoneChiffres.replaceChildren(el("div", { class: "grille-chiffres" }, [tuile("Athlètes suivis", g.length), tuile("Rouge", rouges, rouges ? "rouge" : ""), tuile("Orange", oranges, oranges ? "orange" : ""), tuile("Jaune", jaunes, jaunes ? "jaune" : ""), tuile("Sans alerte", sansAlerte, sansAlerte ? "vert" : ""), tuile("Sans bien-être ≥ 3 j", sansSaisie)]));
+    zoneChiffres.replaceChildren(el("div", { class: "grille-chiffres" }, [tuile("Athlètes suivis", g.length), tuile("Rouge", rouges, rouges ? "rouge" : ""), tuile("Orange", oranges, oranges ? "orange" : ""), tuile("Jaune", jaunes, jaunes ? "jaune" : ""), tuile("Vert", sansAlerte, sansAlerte ? "vert" : ""), tuile("Sans bien-être ≥ 3 j", sansSaisie)]));
   }
   function dessinerListe() {
     const vus = duGroupe().filter((x) => !caseAl.checked || x.analyse.niveau !== "ok")
@@ -565,10 +581,11 @@ async function ecranTableauStaff(profil, forcer = false) {
       el("label", { for: "f-groupe", text: "Groupe affiché" }), selGroupe,
       zoneChiffres,
       el("p", { class: "petit", text: "Mis à jour à " + new Date(D.t).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) + ". Repères de discussion, pas des diagnostics." }),
+      el("p", { class: "petit", text: "Classement : rouge = 2 voyants rouges ou plus ; orange = 1 voyant rouge ; jaune = 2 voyants jaunes ou orange, sans rouge ; vert = sinon." }),
       el("button", { class: "btn btn-secondaire", type: "button", text: "Actualiser", onclick: () => ecranTableauStaff(profil, true) })
     ]),
     el("section", { class: "carte" }, [el("h2", { text: "Athlètes" }),
-      el("div", { class: "ligne-case" }, [caseAl, el("label", { for: "f-alertes", text: "Afficher seulement les athlètes en alerte" })]), liste]),
+      el("div", { class: "ligne-case" }, [caseAl, el("label", { for: "f-alertes", text: "Afficher seulement les athlètes classés rouge, orange ou jaune" })]), liste]),
     zoneGraphes];
 
   // Exports collectifs
@@ -579,17 +596,18 @@ async function ecranTableauStaff(profil, forcer = false) {
     const lignes = await lireTout(table, cols, null, null);
     telecharger(nom + "_" + aujourdhui + ".csv", construireCsv(lignes, [...colAth, ...COLONNES_EXPORT[table]]));
   };
-  ecran.push(el("section", { class: "carte" }, [el("h2", { text: "Exporter toute l'équipe (CSV)" }),
+  ecran.push(el("section", { class: "carte" }, [el("h2", { text: "Exporter toute l'équipe" }),
+    el("p", { class: "petit", text: "Export général : toutes les données de tous les athlètes dans un seul fichier." }),
+    boutonExport("Tout exporter (Excel)", async () => {
+      const resume = { titre: "Résumé", lignes: athletes.map((x) => ({ x, an: x.analyse })), colonnes: COLONNES_RESUME };
+      telechargerBlob("equipe_complet_" + aujourdhui + ".xlsx", classeurXlsx([resume, ...await donneesGenerales(athletes)]));
+    }),
+    boutonExport("Tout exporter (CSV)", async () => telecharger("equipe_complet_" + aujourdhui + ".csv", csvGeneral(await donneesGenerales(athletes)))),
+    el("h2", { text: "Exports séparés (CSV)" }),
     el("p", { class: "petit", text: "Fichiers complets, lisibles dans Excel. Le cycle n'apparaît que pour les athlètes qui ont activé le partage." }),
     boutonExport("Résumé du jour (ACWR et alertes)", async () => {
       const lignes = athletes.map((x) => ({ x, an: x.analyse }));
-      telecharger("resume_equipe_" + aujourdhui + ".csv", construireCsv(lignes, [
-        [(l) => l.x.nom, "Athlète"], [(l) => l.x.groupe, "Groupe"], [(l) => l.x.sport_principal, "Sport"],
-        [(l) => (l.an.acwr.acwr === null ? "" : Math.round(l.an.acwr.acwr * 100) / 100), "ACWR"], [(l) => l.an.acwr.niveau, "Niveau ACWR"],
-        [(l) => l.an.charge7, "Charge 7 j (UA)"], [(l) => Math.round(l.an.acwr.chronique), "Charge hebdo moyenne 28 j (UA)"],
-        [(l) => (l.an.mono.monotonie === null ? "" : Math.round(l.an.mono.monotonie * 100) / 100), "Monotonie"], [(l) => l.an.mono.niveau, "Niveau monotonie"], [(l) => (l.an.mono.tension === null ? "" : Math.round(l.an.mono.tension)), "Tension (UA)"],
-        [(l) => (l.an.dernier ? l.an.dernier.score_total : ""), "Dernier bien-être (/25)"], [(l) => (l.an.dernier ? l.an.dernier.date : ""), "Date dernier bien-être"],
-        [(l) => l.an.alertes.map((a) => a.titre).join(" | "), "Alertes"]]));
+      telecharger("resume_equipe_" + aujourdhui + ".csv", construireCsv(lignes, COLONNES_RESUME));
     }),
     boutonExport("Toutes les séances", () => exportTout("seances", "seances_equipe")),
     boutonExport("Tout le bien-être", () => exportTout("bien_etre", "bien-etre_equipe")),
