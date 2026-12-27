@@ -426,7 +426,7 @@ async function ecranSuivi(afficher, utilisateur, retour, vueStaff = false) {
   }
   selIndic.addEventListener("change", dessinerBE);
   dessinerBE();
-  tendances.push(...sectionTendances(an.tests));
+  tendances.push(...sectionTendances(an.tests, vueStaff));
   bienEtre.push(el("section", { class: "carte" }, [el("label", { for: "indic", text: "Indicateur de bien-être affiché" }), selIndic]), zoneBE);
 
   // Commentaires récents
@@ -472,8 +472,8 @@ const COLONNES_EXPORT = {
   seances: [["date", "Date"], ["sport", "Sport"], ["categorie", "Type de séance"], ["detail", "Précision"], ["duree_min", "Durée (min)"], ["rpe", "RPE"], ["charge_ua", "Charge (UA)"], ["volume_course_m", "Volume course (m)"], ["commentaire", "Commentaire"]],
   bien_etre: [["date", "Date"], ["sommeil", "Sommeil"], ["energie", "Énergie"], ["douleurs", "Douleurs"], ["stress", "Stress"], ["humeur", "Humeur"], ["score_total", "Score total"], ["commentaire", "Commentaire"]],
   cycle_menstruel: [["date", "Date"], ["phase", "Phase"], ["gene_symptomes", "Gêne (5 = aucune)"]],
-  tests: [["date", "Date"], [(l) => LIB_TESTS[l.type_test] || l.type_test, "Test"], ["valeur", "Résultat (CMJ cm · RMSSD ms · sprint s)"],
-    ["valeur2", "Valeur 2 (moyenne essais · FC repos bpm)"], [(l) => UNITE_TESTS[l.type_test] || "", "Unité"], [(l) => (l.details ? JSON.stringify(l.details) : ""), "Détails"], ["commentaire", "Commentaire"]]
+  tests: [["date", "Date"], [(l) => LIB_TESTS[l.type_test] || l.type_test, "Test"], ["valeur", "Résultat (CMJ cm · RMSSD ms · sprint s · mobilité gauche °)"],
+    ["valeur2", "Valeur 2 (moyenne essais · FC repos bpm · mobilité droite °)"], [(l) => UNITE_TESTS[l.type_test] || "", "Unité"], [(l) => (l.details ? JSON.stringify(l.details) : ""), "Détails"], ["commentaire", "Commentaire"]]
 };
 async function exporterAthlete(table, athlete, nom) {
   const cols = table === "tests" ? "date, type_test, valeur, valeur2, details, commentaire" : COLONNES_EXPORT[table].map(([c]) => c).join(", ");

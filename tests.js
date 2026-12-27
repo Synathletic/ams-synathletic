@@ -20,10 +20,12 @@ const SEUILS_TESTS = {
   fraicheur: { hrv: 3, cmj: 14, sprint: 21 },
   // Lecture croisée : nombre de signaux qui convergent
   convOrange: 2, convRouge: 3,
+  mobAsymetrie: 0.10, mobBaisse: 5,   // mobilité : écart gauche/droite (10 %) et perte d'angle (5°) à signaler
   joursBienEtre: 2        // le bien-être compte s'il date d'au plus 2 jours
 };
-const LIB_TESTS = { cmj_cm: "CMJ", abalakov_cm: "Abalakov", hrv_rmssd_ms: "HRV + FC de repos", sprint_30m_s: "Sprint 30 m", autre: "Autre" };
-const UNITE_TESTS = { cmj_cm: "cm", abalakov_cm: "cm", hrv_rmssd_ms: "ms", sprint_30m_s: "s", autre: "" };
+const MOBILITE = [["dorsi", "dorsiflexion_deg", "Dorsiflexion"], ["hanche", "flexion_hanche_deg", "Flexion de hanche"]];
+const LIB_TESTS = { dorsiflexion_deg: "Dorsiflexion (G / D)", flexion_hanche_deg: "Flexion de hanche (G / D)", cmj_cm: "CMJ", abalakov_cm: "Abalakov", hrv_rmssd_ms: "HRV + FC de repos", sprint_30m_s: "Sprint 30 m", autre: "Autre" };
+const UNITE_TESTS = { dorsiflexion_deg: "°", flexion_hanche_deg: "°", cmj_cm: "cm", abalakov_cm: "cm", hrv_rmssd_ms: "ms", sprint_30m_s: "s", autre: "" };
 
 /* ---------- Petits outils ---------- */
 function moy(t) { return t.length ? t.reduce((a, b) => a + b, 0) / t.length : null; }
@@ -35,6 +37,8 @@ function parseNombre(t) { const s = String(t === undefined || t === null ? "" : 
 function texteTest(t) {
   if (t.type_test === "cmj_cm") return "CMJ " + fr(Number(t.valeur), 1) + " cm";
   if (t.type_test === "abalakov_cm") return "Abalakov " + fr(Number(t.valeur), 1) + " cm";
+  const mob = MOBILITE.find((m) => m[1] === t.type_test);
+  if (mob) return mob[2] + " : G " + fr(Number(t.valeur), 1) + "° · D " + (t.valeur2 == null ? "–" : fr(Number(t.valeur2), 1) + "°");
   if (t.type_test === "hrv_rmssd_ms") return "HRV " + fr(Number(t.valeur), 0) + " ms · FC " + (t.valeur2 == null ? "–" : fr(Number(t.valeur2), 0)) + " bpm";
   if (t.type_test === "sprint_30m_s") return "Sprint 30 m " + fr(Number(t.valeur), 2) + " s";
   return "Test " + fr(Number(t.valeur), 2);
@@ -51,7 +55,7 @@ function seriesTests(tests) {
       return { date: d, valeur: moy(l.map((x) => Number(x.valeur))), valeur2: moy(l.filter((x) => x.valeur2 !== null && x.valeur2 !== undefined).map((x) => Number(x.valeur2))) };
     });
   };
-  return { hrv: par("hrv_rmssd_ms"), cmj: par("cmj_cm"), abalakov: par("abalakov_cm"), sprint: par("sprint_30m_s") };
+  return { hrv: par("hrv_rmssd_ms"), cmj: par("cmj_cm"), abalakov: par("abalakov_cm"), dorsi: par("dorsiflexion_deg"), hanche: par("flexion_hanche_deg"), sprint: par("sprint_30m_s") };
 }
 
 function analyserHRV(h, auj) {
@@ -173,7 +177,7 @@ function analyserTests(tests, be, an, auj) {
   if (hrv && hrv.statut !== "indetermine") bouts.push("HRV " + (hrv.statut === "bas" ? "↓" : hrv.statut === "haut" ? "↑" : "="));
   if (hrv && hrv.fcHaute) bouts.push("FC ↑");
   if (cmj && cmj.ecart !== null && cmj.age <= S.fraicheur.cmj) bouts.push("CMJ " + pct(cmj.ecart));
-  return { hrv, cmj, abalakov, sprint, croise, alertes, resume: bouts.join(" · "), aucun: !tests || !tests.length };
+  return { hrv, cmj, abalakov, dorsi: s.dorsi, hanche: s.hanche, sprint, croise, alertes, resume: bouts.join(" · "), aucun: !tests || !tests.length };
 }
 
 // Analyse complète : charge + bien-être + tests, alertes fusionnées
@@ -212,7 +216,7 @@ function sectionTests(at, auj, vueStaff) {
   carte.append(el("p", { class: "petit", text: "Plusieurs indicateurs indépendants qui vont dans le même sens sont plus fiables qu'une mesure isolée. Repères de discussion, pas un diagnostic." }));
   out.push(carte);
   if (at.aucun) {
-    out.push(el("section", { class: "carte" }, [el("h2", { text: "Tests de forme" }), el("p", { class: "petit", text: "Aucun test enregistré pour le moment (CMJ, Abalakov, HRV + FC de repos, sprint 30 m)." })]));
+    out.push(el("section", { class: "carte" }, [el("h2", { text: "Tests de forme" }), el("p", { class: "petit", text: "Aucun test enregistré pour le moment (CMJ, Abalakov, HRV + FC de repos, sprint 30 m, mobilité)." })]));
     return out;
   }
   const tuile = (titre, valeur, sous, niveau) => el("div", { class: "chiffre" + (niveau ? " niv-" + niveau : "") }, [el("small", { text: titre }), el("strong", { text: valeur }), el("small", { text: sous })]);
@@ -227,13 +231,17 @@ function sectionTests(at, auj, vueStaff) {
   const ab = at.abalakov;
   if (ab) t.push(tuile("Abalakov", fr(ab.dernier.valeur, 1) + " cm", ab.ecart === null ? "meilleur : " + fr(ab.meilleur, 1) + " cm" : pct(ab.ecart) + " vs tests précédents", ""));
   if (sp) t.push(tuile("Sprint 30 m", fr(sp.dernier.valeur, 2) + " s", sp.ecart === null ? "meilleur : " + fr(sp.meilleur, 2) + " s" : pct(sp.ecart) + " vs tests précédents", sp.ecart === null ? "" : sp.ecart >= SEUILS_TESTS.sprintOrange ? "orange" : sp.ecart >= SEUILS_TESTS.sprintJaune ? "jaune" : "vert"));
+  for (const [cle, , nom] of MOBILITE) {
+    const d = at[cle][at[cle].length - 1];
+    if (d) t.push(tuile(nom, "G " + fr(d.valeur, 1) + "° · D " + (d.valeur2 == null ? "–" : fr(d.valeur2, 1) + "°"), dateFr(d.date), ""));
+  }
   const carteT = el("section", { class: "carte" }, [el("h2", { text: "Tests de forme" }), el("div", { class: "grille-chiffres" }, t)]);
   const dates = [];
   if (h) dates.push("HRV " + dateFr(h.dernier.date));
   if (cm) dates.push("CMJ " + dateFr(cm.dernier.date));
   if (ab) dates.push("Abalakov " + dateFr(ab.dernier.date));
   if (sp) dates.push("sprint " + dateFr(sp.dernier.date));
-  carteT.append(el("p", { class: "petit", text: "Dernières mesures : " + dates.join(" · ") + ". Les écarts sont calculés par rapport à la référence personnelle de l'athlète, jamais à celle des autres." }));
+  carteT.append(el("p", { class: "petit", text: (dates.length ? "Dernières mesures : " + dates.join(" · ") + ". " : "") + "Les écarts sont calculés par rapport à la référence personnelle de l'athlète, jamais à celle des autres." }));
   out.push(carteT);
 
   return out;
@@ -261,19 +269,58 @@ function lireTendance(tend, sens) {
   return { fleche, mot: progres ? "en progrès" : "en recul", niveau: progres ? "vert" : "orange" };
 }
 
-function sectionTendances(at) {
+// Pistes pour le staff d'après les résultats. Repères de travail, sans effet sur le classement.
+function recommandations(at) {
+  const S = SEUILS_TESTS, out = [];
+  const sauts = [["CMJ", at.cmj, 1, S.cmjJaune], ["Abalakov", at.abalakov, 1, S.cmjJaune], ["Sprint 30 m", at.sprint, -1, S.sprintJaune]];
+  for (const [nom, d, sens, seuil] of sauts) {
+    if (!d || d.pts.length < 2) continue;
+    const dernier = d.pts[d.pts.length - 1].valeur, avant = d.pts[d.pts.length - 2].valeur, ecart = dernier / avant - 1;
+    const recul = sens > 0 ? (d.ecart !== null && d.ecart <= seuil) || ecart <= seuil : (d.ecart !== null && d.ecart >= seuil) || ecart >= seuil;
+    if (recul) out.push(nom + " en recul : vérifier fatigue, sommeil et charge récente, alléger la plyométrie et le travail maximal, puis retester dans 3 à 7 jours dans les mêmes conditions.");
+    else if (ecart * sens >= 0.02) out.push(nom + " en progrès (" + pct(ecart) + " depuis la mesure précédente) : poursuivre le travail en cours et confirmer au prochain test.");
+    else out.push(nom + " stable : maintenir ; si cela dure plusieurs tests, revoir la variété et la progression du travail de force et de vitesse.");
+  }
+  for (const [cle, , nom] of MOBILITE) {
+    const pts = at[cle];
+    if (!pts.length) continue;
+    const d = pts[pts.length - 1], p = pts[pts.length - 2];
+    let signal = false;
+    if (d.valeur2 != null) {
+      const asym = Math.abs(d.valeur - d.valeur2) / Math.max(d.valeur, d.valeur2);
+      if (asym >= S.mobAsymetrie) {
+        signal = true;
+        out.push(nom + " : écart de " + fr(Math.abs(d.valeur - d.valeur2), 1) + "° entre les côtés (" + Math.round(asym * 100) + " %), côté " + (d.valeur < d.valeur2 ? "gauche" : "droit") + " plus limité. Demander s'il y a une douleur ou une blessure ancienne, ajouter un travail de mobilité et de force ciblé sur ce côté, retester dans 4 semaines.");
+      }
+    }
+    if (p) for (const [cote, champ] of [["gauche", "valeur"], ["droite", "valeur2"]]) {
+      if (p[champ] != null && d[champ] != null && p[champ] - d[champ] >= S.mobBaisse) {
+        signal = true;
+        out.push(nom + " " + cote + " : perte de " + fr(p[champ] - d[champ], 1) + "°. Vérifier douleur, courbatures et conditions de mesure, puis retester.");
+      }
+    }
+    if (!signal) out.push(nom + " : pas d'écart marqué entre les côtés ni de perte notable. Entretenir et recontrôler périodiquement.");
+  }
+  return out;
+}
+
+function sectionTendances(at, vueStaff) {
   const h = at.hrv;
   const series = [
     { titre: "CMJ", unite: "cm", dec: 1, sens: 1, pts: at.cmj ? at.cmj.pts.map((x) => [x.date, x.valeur]) : [] },
     { titre: "Abalakov", unite: "cm", dec: 1, sens: 1, pts: at.abalakov ? at.abalakov.pts.map((x) => [x.date, x.valeur]) : [] },
     { titre: "Sprint 30 m", unite: "s", dec: 2, sens: -1, pts: at.sprint ? at.sprint.pts.map((x) => [x.date, x.valeur]) : [] },
+    ...MOBILITE.flatMap(([cle, , nom]) => [
+      { titre: nom + " gauche", unite: "°", dec: 1, sens: 0, pts: at[cle].map((x) => [x.date, x.valeur]) },
+      { titre: nom + " droite", unite: "°", dec: 1, sens: 0, pts: at[cle].filter((x) => x.valeur2 != null).map((x) => [x.date, x.valeur2]) }
+    ]),
     { titre: "HRV (RMSSD)", unite: "ms", dec: 0, sens: 0, pts: h ? h.pts.map((x) => [x.date, x.rmssd]) : [] },
     { titre: "FC de repos", unite: "bpm", dec: 0, sens: 0, pts: h ? h.pts.filter((x) => x.fc != null).map((x) => [x.date, x.fc]) : [] }
   ].filter((x) => x.pts.length).map((x) => {
     const pts = x.pts.slice(-20), tend = calculTendance(pts.map((p) => p[1]));
     return { ...x, pts, tend, lecture: lireTendance(tend, x.sens) };
   });
-  if (!series.length) return [el("section", { class: "carte" }, [el("h2", { text: "Tendances" }), el("p", { class: "petit", text: "Aucun test enregistré sur la période (CMJ, Abalakov, sprint 30 m, HRV + FC de repos)." })])];
+  if (!series.length) return [el("section", { class: "carte" }, [el("h2", { text: "Tendances" }), el("p", { class: "petit", text: "Aucun test enregistré sur la période (CMJ, Abalakov, sprint 30 m, HRV + FC de repos, mobilité)." })])];
 
   const signe = (v, d) => (v > 0 ? "+" : "−") + fr(Math.abs(v), d);
   const resume = el("section", { class: "carte" }, [el("h2", { text: "Tendances" }),
@@ -284,7 +331,11 @@ function sectionTendances(at) {
     ]))),
     el("p", { class: "petit", text: "Tendance calculée sur les 20 dernières mesures au plus (4 derniers mois), à partir de 3 mesures. La valeur affichée en gros est la dernière mesure. Elle se lit avec des conditions de test identiques ; ce n'est pas un diagnostic." })]);
 
-  return [resume, ...series.filter((x) => x.pts.length >= 2).map((x) => {
+  const pistes = vueStaff ? recommandations(at) : [];
+  const conseils = pistes.length ? [el("section", { class: "carte" }, [el("h2", { text: "Recommandations" }),
+    el("ul", { class: "liste" }, pistes.map((x) => el("li", { text: x }))),
+    el("p", { class: "petit", text: "Pistes à discuter, à adapter à l'athlète et à la période. Seuils de travail : " + Math.round(SEUILS_TESTS.mobAsymetrie * 100) + " % d'écart entre les côtés, " + SEUILS_TESTS.mobBaisse + "° de perte. Ce n'est pas un avis médical : en cas de douleur, orienter vers un professionnel de santé." })])] : [];
+  return [resume, ...conseils, ...series.filter((x) => x.pts.length >= 2).map((x) => {
     const vals = x.pts.map((p) => p[1]);
     if (x.tend) vals.push(x.tend.debut, x.tend.fin);
     return graphLigne(x.titre + " (" + x.unite + ")", x.pts.map((p) => ({ lib: dateCourte(p[0]), val: arrondi(p[1], x.dec) })),
@@ -308,6 +359,7 @@ function ecranTests(profil) {
         tuile("Saut CMJ", "mains sur les hanches", () => ecranTestCMJ(profil)),
         tuile("Abalakov", "CMJ avec les bras", () => ecranTestCMJ(profil, true)),
         tuile("Sprint 30 m", "vitesse (facultatif)", () => ecranTestSprint(profil)),
+        ...MOBILITE.map(([, type, nom]) => tuile(nom, "mobilité, gauche et droite", () => ecranTestMobilite(profil, type, nom))),
         tuile("Comprendre les tests", "science et repères", () => ecranSciences(() => ecranTests(profil)))
       ])
     ]),
@@ -529,6 +581,30 @@ function ecranTestSprint(profil) {
 }
 
 /* ---------- Explications scientifiques et repères ---------- */
+function ecranTestMobilite(profil, type, nom) {
+  racine.replaceChildren();
+  const date = el("input", { type: "date", id: "d-mob", value: dateLocale(), max: dateLocale() });
+  const gauche = champNombre("g-mob", "Angle en degrés"), droite = champNombre("dr-mob", "Angle en degrés");
+  const com = el("textarea", { id: "c-mob", maxlength: "500", rows: "2", placeholder: "Facultatif : outil, position, sensations…" });
+  const bouton = el("button", { class: "btn", type: "submit", text: "Enregistrer le test" });
+  const form = el("form", { class: "carte", novalidate: "" }, [
+    el("h2", { text: nom }),
+    el("p", { class: "petit", text: "Mesure chaque côté avec le même outil, dans la même position et au même moment (avant la séance)." }),
+    el("label", { for: "d-mob", text: "Date" }), date,
+    el("label", { for: "g-mob", text: "Gauche (°)" }), gauche,
+    el("label", { for: "dr-mob", text: "Droite (°)" }), droite,
+    el("label", { for: "c-mob", text: "Commentaire" }), com, bouton
+  ]);
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const g = parseNombre(gauche.value), d = parseNombre(droite.value);
+    if ([g, d].some((v) => v === null || Number.isNaN(v) || v <= 0 || v > 180)) return afficherMessage("Saisis les deux côtés, entre 1 et 180 degrés.", "erreur");
+    sauverTest(profil, type, date.value || dateLocale(), g, d, { cotes: "valeur = gauche, valeur2 = droite" }, com.value.trim(), bouton);
+  });
+  racine.append(enTete(nom, () => ecranTests(profil)), form);
+  window.scrollTo(0, 0);
+}
+
 function ecranSciences(retour) {
   racine.replaceChildren();
   const S = SEUILS_TESTS;
