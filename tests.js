@@ -289,7 +289,7 @@ function recommandations(at) {
       signal = true;
       const conf = ep !== null && Math.abs(ep) >= seuil && Math.sign(ep) === Math.sign(e);
       if (conf) confirme = true;
-      out.push(nom + " : écart de " + fr(Math.abs(e), 1) + "° entre les côtés, côté " + (e < 0 ? "gauche" : "droit") + " plus limité. " +
+      out.push(nom + " (" + dateFr(d.date) + ") : écart de " + fr(Math.abs(e), 1) + "° entre les côtés, côté " + (e < 0 ? "gauche" : "droit") + " plus limité. " +
         (conf ? "Écart confirmé sur 2 tests de suite : travailler en priorité ce côté et rechercher une blessure ancienne." : "À confirmer : refaire le test dans les mêmes conditions avant de changer l'entraînement."));
     }
     for (const [cote, champ] of [["gauche", "valeur"], ["droite", "valeur2"]]) {
@@ -297,11 +297,11 @@ function recommandations(at) {
       if (!conf && recente < seuil) continue;
       signal = true;
       if (conf) confirme = true;
-      out.push(nom + " " + cote + " : perte de " + fr(conf ? perte(pp, d, champ) : recente, 1) + "°. " +
+      out.push(nom + " " + cote + " (" + dateFr(d.date) + ") : perte de " + fr(conf ? perte(pp, d, champ) : recente, 1) + "°. " +
         (conf ? "Perte confirmée sur 2 tests de suite." : "À confirmer : refaire le test dans les mêmes conditions."));
     }
     if (confirme) out.push(CONSEIL_MOBILITE[cle] + " Refaire le test dans 4 semaines.");
-    if (!signal) out.push(nom + " : pas d'écart ni de perte au-delà de l'erreur de mesure (" + seuil + "°). Pas de travail correctif nécessaire, refaire le test dans 4 semaines.");
+    if (!signal) out.push(nom + " (" + dateFr(d.date) + ") : pas d'écart ni de perte au-delà de l'erreur de mesure (" + seuil + "°). Pas de travail correctif nécessaire, refaire le test dans 4 semaines.");
   }
   return out;
 }
@@ -331,7 +331,7 @@ function sectionTendances(at, vueStaff) {
       el("strong", { text: x.lecture.fleche + " " + fr(x.pts[x.pts.length - 1][1], x.dec) + " " + x.unite }),
       el("small", { text: x.lecture.mot + (x.tend && x.lecture.mot !== "stable" ? " (" + signe(x.tend.variation, x.dec) + " " + x.unite + ")" : "") })
     ]))),
-    el("p", { class: "petit", text: "Tendance calculée sur les 20 dernières mesures au plus (4 derniers mois), à partir de 3 mesures. La valeur affichée en gros est la dernière mesure. Elle se lit avec des conditions de test identiques ; ce n'est pas un diagnostic." })]);
+    el("p", { class: "petit", text: "Tendance calculée sur les 20 dernières mesures au plus (tests pris en compte depuis le " + dateFr(SEUILS.testsDepuis) + "), à partir de 3 mesures. La valeur affichée en gros est la dernière mesure. Elle se lit avec des conditions de test identiques ; ce n'est pas un diagnostic." })]);
 
   const pistes = vueStaff ? recommandations(at) : [];
   const conseils = pistes.length ? [el("section", { class: "carte" }, [el("h2", { text: "Recommandations mobilité" }),
@@ -340,7 +340,7 @@ function sectionTendances(at, vueStaff) {
   return [resume, ...conseils, ...series.filter((x) => x.pts.length >= 2).map((x) => {
     const vals = x.pts.map((p) => p[1]);
     if (x.tend) vals.push(x.tend.debut, x.tend.fin);
-    return graphLigne(x.titre + " (" + x.unite + ")", x.pts.map((p) => ({ lib: dateCourte(p[0]), val: arrondi(p[1], x.dec) })),
+    return graphLigne(x.titre + " (" + x.unite + ")", x.pts.map((p) => ({ lib: dateCourte(p[0]) + (x.pts[0][0].slice(0, 4) !== x.pts[x.pts.length - 1][0].slice(0, 4) ? "/" + p[0].slice(2, 4) : ""), val: arrondi(p[1], x.dec) })),
       { ...echelleAuto(vals), decimales: x.dec, tendance: x.tend ? [x.tend.debut, x.tend.fin] : null },
       x.tend ? [{ couleur: COULEURS.orange, texte: "tendance (pointillés)" }] : []);
   })];

@@ -24,7 +24,8 @@ const SEUILS = {
   monoOrange: 2.0,       // au-dessus de 2,0 : orange (repère de Foster, 1998)
   monoRouge: 2.5,        // au-dessus de 2,5 : rouge
   monoJoursCharges: 2,   // au moins 2 jours avec une charge sur les 7 derniers jours
-  fenetreJours: 120      // période chargée pour les calculs et les graphiques
+  fenetreJours: 120,     // période chargée pour les séances et le bien-être
+  testsDepuis: "2025-11-01" // les tests sont pris en compte à partir de cette date
 };
 const COULEURS = { vert: "#1a8a3c", jaune: "#f2c200", orange: "#ff7f0a", rouge: "#e30613", bleu: "#4a7bd0", insuffisant: "#8a93a6" };
 
@@ -279,7 +280,7 @@ function graphLigne(titre, points, o, legende) {
   const pas = Math.max(1, Math.ceil(n / 6));
   points.forEach((p, i) => {
     const montrer = i % pas === 0 || (i === n - 1 && (n - 1) % pas >= pas * 0.6);
-    if (montrer) svg.append(svgEl("text", { x: X(i), y: H - 9, "text-anchor": "middle", "font-size": 9, fill: "#5b6577" }, p.lib));
+    if (montrer) svg.append(svgEl("text", { x: p.lib.length > 5 ? Math.min(X(i), W - 22) : X(i), y: H - 9, "text-anchor": "middle", "font-size": 9, fill: "#5b6577" }, p.lib));
   });
   return enveloppeGraphique(titre, svg, legende, points, o.decimales || 0);
 }
@@ -321,7 +322,7 @@ async function chargerDonneesAthlete(id) {
   const [seances, be, tests] = await Promise.all([
     lireTout("seances", "date, sport, categorie, duree_min, rpe, charge_ua, commentaire", depuis, id),
     lireTout("bien_etre", "date, sommeil, energie, douleurs, stress, humeur, score_total, commentaire", depuis, id),
-    lireTout("tests", "date, type_test, valeur, valeur2", depuis, id).catch(() => [])
+    lireTout("tests", "date, type_test, valeur, valeur2", SEUILS.testsDepuis, id).catch(() => [])
   ]);
   return { seances, be, tests };
 }
@@ -498,7 +499,7 @@ async function chargerDonneesStaff(forcer = false) {
     sb.from("profiles").select("id, nom, groupe, sport_principal, sexe, consentement_at").eq("role", "athlete").order("nom"),
     lireTout("seances", "athlete_id, date, charge_ua", depuis),
     lireTout("bien_etre", "athlete_id, date, sommeil, energie, douleurs, stress, humeur, score_total", depuis),
-    lireTout("tests", "athlete_id, date, type_test, valeur, valeur2", depuis).catch(() => [])
+    lireTout("tests", "athlete_id, date, type_test, valeur, valeur2", SEUILS.testsDepuis).catch(() => [])
   ]);
   if (prof.error) throw prof.error;
   const grouper = (l) => { const m = new Map(); for (const x of l) { if (!m.has(x.athlete_id)) m.set(x.athlete_id, []); m.get(x.athlete_id).push(x); } return m; };
