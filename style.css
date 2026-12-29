@@ -58,6 +58,9 @@ input:focus, select:focus, button:focus-visible, summary:focus-visible { outline
 .onglets { display: flex; gap: 8px; margin-bottom: 12px; }
 .onglets button { flex: 1; padding: 10px; border-radius: 10px; border: 1px solid var(--bord); background: #fff; font-weight: 700; cursor: pointer; color: var(--bleu); }
 .onglets button[aria-selected="true"] { background: var(--bleu); color: #fff; border-color: var(--bleu); }
+.filtres { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.filtres button { padding: 10px 14px; min-height: 44px; border-radius: 999px; border: 1px solid var(--bord); background: #fff; font-weight: 700; cursor: pointer; color: var(--bleu); }
+.filtres button[aria-pressed="true"] { background: var(--bleu); color: #fff; border-color: var(--bleu); }
 .avertissement { background: #fff6ec; border-left: 5px solid var(--orange); padding: 12px 14px; border-radius: 8px; font-size: .92rem; margin: 10px 0; }
 .alerte-rouge { background: #fdecee; border-left: 5px solid var(--rouge); padding: 12px 14px; border-radius: 8px; font-size: .92rem; margin: 10px 0; }
 .texte-long { max-height: 320px; overflow-y: auto; padding: 4px 12px; border: 1px solid var(--bord); border-radius: 10px; background: #fafbff; font-size: .9rem; }

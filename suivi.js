@@ -271,11 +271,11 @@ function graphLigne(titre, points, o, legende) {
     if (seg.length > 1) svg.append(svgEl("polyline", { points: seg.join(" "), fill: "none", stroke: "#003087", "stroke-width": 2, "stroke-linejoin": "round" }));
     seg = [];
   };
-  points.forEach((p, i) => { if (p.val === null || p.val === undefined) fin(); else seg.push(X(i).toFixed(1) + "," + Y(p.val).toFixed(1)); });
+  points.forEach((p, i) => { if (p.val === null || p.val === undefined) { if (!o.relier) fin(); } else seg.push(X(i).toFixed(1) + "," + Y(p.val).toFixed(1)); });
   fin();
   points.forEach((p, i) => {
     if (p.val === null || p.val === undefined) return;
-    svg.append(svgEl("circle", { cx: X(i).toFixed(1), cy: Y(p.val).toFixed(1), r: 3, fill: COULEURS[p.niveau] || "#003087", stroke: "#fff", "stroke-width": 1 }));
+    svg.append(svgEl("circle", { cx: X(i).toFixed(1), cy: Y(p.val).toFixed(1), r: n > 60 ? 2 : 3, fill: COULEURS[p.niveau] || "#003087", stroke: "#fff", "stroke-width": 1 }));
   });
   const pas = Math.max(1, Math.ceil(n / 6));
   points.forEach((p, i) => {
@@ -414,21 +414,35 @@ async function ecranSuivi(afficher, utilisateur, retour, vueStaff = false) {
     ]
   }, [{ couleur: COULEURS.vert, texte: "< 1,5 variée" }, { couleur: COULEURS.jaune, texte: "1,5 à 2,0" }, { couleur: COULEURS.orange, texte: "2,0 à 2,5" }, { couleur: COULEURS.rouge, texte: "> 2,5" }]));
 
+  // Bien-être : un graphique par item, tous affichés ou un seul au choix
   const zoneBE = el("div");
-  const selIndic = el("select", { id: "indic" }, [
-    ["score_total", "Score total (sur 25)"], ["sommeil", "Sommeil"], ["energie", "Énergie"], ["douleurs", "Douleurs (5 = aucune)"], ["stress", "Stress (5 = aucun)"], ["humeur", "Humeur"]
-  ].map(([v, t]) => el("option", { value: v, text: t })));
+  const ITEMS_BE = [["score_total", "Score total", "sur 25"], ["sommeil", "Sommeil", "5 = très bien"], ["energie", "Énergie", "5 = très bien"],
+    ["douleurs", "Douleurs", "5 = aucune"], ["stress", "Stress", "5 = aucun"], ["humeur", "Humeur", "5 = très bien"]];
+  let itemBE = "tout", joursBE = 30;
+  const graphBE = ([champ, nom, aide]) => {
+    const total = champ === "score_total", pts = serieBienEtre(d.be, aujourdhui, champ, joursBE);
+    const titre = nom + " (" + aide + ") : " + joursBE + " derniers jours";
+    if (!pts.some((x) => x.val !== null && x.val !== undefined)) return el("section", { class: "carte" }, [el("h2", { text: titre }), el("p", { class: "petit", text: "Aucune saisie sur la période." })]);
+    return graphLigne(titre, pts, total
+      ? { relier: true, min: 5, max: 25, graduations: [5, 10, 15, 20, 25], decimales: 0, bandes: [{ de: 5, a: 12.5, couleur: "#fde3e5" }, { de: 12.5, a: 15.5, couleur: "#fff0de" }, { de: 15.5, a: 19.5, couleur: "#fff9db" }, { de: 19.5, a: 25, couleur: "#e3f4e8" }] }
+      : { relier: true, min: 1, max: 5, graduations: [1, 2, 3, 4, 5], decimales: 0, bandes: [{ de: 1, a: 2, couleur: "#fff0de" }, { de: 2, a: 5, couleur: "#e3f4e8" }] },
+      total ? [{ couleur: COULEURS.rouge, texte: "≤ 12" }, { couleur: COULEURS.orange, texte: "13 à 15" }, { couleur: COULEURS.jaune, texte: "16 à 19" }, { couleur: COULEURS.vert, texte: "≥ 20" }] : []);
+  };
+  const groupeBoutons = (nom, choix, lire, ecrire) => {
+    const bs = choix.map(([v, t]) => el("button", { type: "button", text: t, onclick: () => { ecrire(v); maj(); dessinerBE(); } }));
+    const maj = () => bs.forEach((x, i) => x.setAttribute("aria-pressed", String(choix[i][0] === lire())));
+    maj();
+    return el("div", { class: "filtres", role: "group", "aria-label": nom }, bs);
+  };
   function dessinerBE() {
-    const champ = selIndic.value, total = champ === "score_total";
-    zoneBE.replaceChildren(graphLigne("Bien-être (30 derniers jours)", serieBienEtre(d.be, aujourdhui, champ), total
-      ? { min: 5, max: 25, graduations: [5, 10, 15, 20, 25], decimales: 0, bandes: [{ de: 5, a: 12.5, couleur: "#fde3e5" }, { de: 12.5, a: 15.5, couleur: "#fff0de" }, { de: 15.5, a: 19.5, couleur: "#fff9db" }, { de: 19.5, a: 25, couleur: "#e3f4e8" }] }
-      : { min: 1, max: 5, graduations: [1, 2, 3, 4, 5], decimales: 0, bandes: [{ de: 1, a: 2, couleur: "#fff0de" }, { de: 2, a: 5, couleur: "#e3f4e8" }] },
-      total ? [{ couleur: COULEURS.rouge, texte: "≤ 12" }, { couleur: COULEURS.orange, texte: "13 à 15" }, { couleur: COULEURS.jaune, texte: "16 à 19" }, { couleur: COULEURS.vert, texte: "≥ 20" }] : [{ couleur: COULEURS.vert, texte: "5 = le mieux" }]));
+    zoneBE.replaceChildren(...ITEMS_BE.filter((x) => itemBE === "tout" || x[0] === itemBE).map(graphBE));
   }
-  selIndic.addEventListener("change", dessinerBE);
   dessinerBE();
   tendances.push(...sectionTendances(an.tests, vueStaff));
-  bienEtre.push(el("section", { class: "carte" }, [el("label", { for: "indic", text: "Indicateur de bien-être affiché" }), selIndic]), zoneBE);
+  bienEtre.push(el("section", { class: "carte" }, [el("h2", { text: "Évolution du bien-être" }),
+    el("p", { class: "petit", text: "Choisis un item pour l'isoler, ou « Tout » pour les comparer." }),
+    groupeBoutons("Item affiché", [["tout", "Tout"], ...ITEMS_BE.map((x) => [x[0], x[1]])], () => itemBE, (v) => { itemBE = v; }),
+    groupeBoutons("Période", [[30, "30 jours"], [90, "3 mois"]], () => joursBE, (v) => { joursBE = v; })]), zoneBE);
 
   // Commentaires récents
   const coms = [...d.be.map((x) => ({ date: x.date, type: "Bien-être", texte: x.commentaire })), ...d.seances.map((x) => ({ date: x.date, type: "Séance", texte: x.commentaire }))]
